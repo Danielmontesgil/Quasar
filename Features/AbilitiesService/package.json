@@ -1,0 +1,21 @@
+{
+    "name": "com.quasar.abilitiesservice",
+    "version": "1.0.0",
+    "displayName": "Quasar Abilities",
+    "description": "Modular abilities system for gameplay entities, providing a structured way to handle skills and effects.",
+    "unity": "2021.3",
+    "author": {
+        "name": "Quasar Community"
+    },
+    "keywords": [
+        "gameplay",
+        "abilities",
+        "modular"
+    ],
+    "dependencies": {
+        "com.quasar.dependencyinjection": "1.0.0"
+    },
+    "quasarMeta": {
+        "requiresUnityEngine": true
+    }
+}
