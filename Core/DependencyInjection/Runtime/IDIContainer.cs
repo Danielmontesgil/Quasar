@@ -47,6 +47,26 @@ namespace Quasar.DependencyInjection
         void RegisterInstance(object instance, Type registrationType, string key = "");
 
         /// <summary>
+        /// Registers a type mapping with a transient lifetime using a custom factory lambda.
+        /// A new instance will be created by the factory every time the type is resolved.
+        /// </summary>
+        /// <typeparam name="TInterface">The interface or base type to register.</typeparam>
+        /// <typeparam name="TImplementation">The concrete type that implements the interface.</typeparam>
+        /// <param name="lambda">A factory function that takes the container and returns an instance.</param>
+        /// <param name="key">An optional key to register a specific named implementation.</param>
+        void RegisterFactoryTransient<TInterface, TImplementation>(Func<IDIContainer, TImplementation> lambda, string key = "");
+
+        /// <summary>
+        /// Registers a type mapping with a singleton lifetime using a custom factory lambda.
+        /// A single instance will be created by the factory on first resolution and reused.
+        /// </summary>
+        /// <typeparam name="TInterface">The interface or base type to register.</typeparam>
+        /// <typeparam name="TImplementation">The concrete type that implements the interface.</typeparam>
+        /// <param name="lambda">A factory function that takes the container and returns an instance.</param>
+        /// <param name="key">An optional key to register a specific named implementation.</param>
+        void RegisterFactorySingleton<TInterface, TImplementation>(Func<IDIContainer, TImplementation> lambda, string key = "");
+
+        /// <summary>
         /// Resolves a dependency for the specified type, constructing and injecting
         /// any required dependencies according to their registered lifetimes.
         /// </summary>

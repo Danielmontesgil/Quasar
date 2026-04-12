@@ -46,6 +46,18 @@ namespace Quasar.DependencyInjection
         }
 
         /// <inheritdoc />
+        public void RegisterFactoryTransient<TInterface, TImplementation>(Func<IDIContainer, TImplementation> lambda, string key = "")
+        {
+            RegisterFactoryInternal<TInterface, TImplementation>(lambda, LifeTime.Transient, key);
+        }
+        
+        /// <inheritdoc />
+        public void RegisterFactorySingleton<TInterface, TImplementation>(Func<IDIContainer, TImplementation> lambda, string key = "")
+        {
+            RegisterFactoryInternal<TInterface, TImplementation>(lambda, LifeTime.Singleton, key);
+        }
+
+        /// <inheritdoc />
         public T Resolve<T>()
         {
             return (T)Resolve(typeof(T));
@@ -94,6 +106,26 @@ namespace Quasar.DependencyInjection
             }
 
             registeredTypes[registrationType] = registrationGroup;
+        }
+
+        private void RegisterFactoryInternal<TInterface, TImplementation>(Func<IDIContainer, TImplementation> lambda, LifeTime lifeTime, string key)
+        {
+            if (!registeredTypes.TryGetValue(typeof(TInterface), out var registrationGroup))
+            {
+                registrationGroup = new RegistrationGroup();
+            }
+
+            if (!string.IsNullOrEmpty(key))
+            {
+                var registration = new Registration(typeof(TImplementation), lifeTime, (c)=> lambda(c));
+                registrationGroup.Keyed[key] = registration;
+            }
+            else
+            {
+                registrationGroup.Default = new Registration(typeof(TImplementation), lifeTime, (c)=> lambda(c));
+            }
+            
+            registeredTypes[typeof(TInterface)] = registrationGroup;
         }
 
         private object Resolve(Type typeToResolve)
@@ -172,11 +204,11 @@ namespace Quasar.DependencyInjection
         {
             if (registration.LifeTime == LifeTime.Transient)
             {
-                return ConstructInstance(registration.ImplementationType);
+                return registration.Factory != null ? registration.Factory(this) : ConstructInstance(registration.ImplementationType);
             }
 
             // Singleton lifetime
-            registration.Instance ??= ConstructInstance(registration.ImplementationType);
+            registration.Instance ??= registration.Factory != null ? registration.Factory(this) : ConstructInstance(registration.ImplementationType);
 
             return registration.Instance;
         }
@@ -225,12 +257,14 @@ namespace Quasar.DependencyInjection
         {
             public LifeTime LifeTime { get; }
             public Type ImplementationType { get; }
+            public Func<IDIContainer, object> Factory { get; }
             public object Instance { get; set; }
             
-            public Registration(Type implementationType, LifeTime lifeTime = LifeTime.Transient)
+            public Registration(Type implementationType, LifeTime lifeTime = LifeTime.Transient, Func<IDIContainer, object> factory = null)
             {
                 LifeTime = lifeTime;
                 ImplementationType = implementationType;
+                Factory = factory;
             }
         }
 
