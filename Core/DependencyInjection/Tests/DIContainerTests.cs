@@ -182,6 +182,66 @@ namespace Projects.AbilitySystem.Tests
         }
 
         [Test]
+        public void Resolve_FactoryTransient_ReturnsNewInstanceEveryTime()
+        {
+            // Arrange
+            int creationCount = 0;
+            container.RegisterFactoryTransient<IServiceA, ServiceA>(c =>
+            {
+                creationCount++;
+                return new ServiceA();
+            });
+
+            // Act
+            var instance1 = container.Resolve<IServiceA>();
+            var instance2 = container.Resolve<IServiceA>();
+
+            // Assert
+            Assert.IsNotNull(instance1);
+            Assert.IsNotNull(instance2);
+            Assert.AreNotSame(instance1, instance2);
+            Assert.AreEqual(2, creationCount);
+        }
+
+        [Test]
+        public void Resolve_FactorySingleton_ReturnsSameInstanceEveryTime()
+        {
+            // Arrange
+            int creationCount = 0;
+            container.RegisterFactorySingleton<IServiceA, ServiceA>(c =>
+            {
+                creationCount++;
+                return new ServiceA();
+            });
+
+            // Act
+            var instance1 = container.Resolve<IServiceA>();
+            var instance2 = container.Resolve<IServiceA>();
+
+            // Assert
+            Assert.IsNotNull(instance1);
+            Assert.AreSame(instance1, instance2);
+            Assert.AreEqual(1, creationCount);
+        }
+
+        [Test]
+        public void Resolve_FactoryWithKey_ResolvesCorrectly()
+        {
+            // Arrange
+            container.RegisterFactoryTransient<IKeyedService, KeyedService1>(c => new KeyedService1(), "Key1");
+            container.RegisterFactoryTransient<IKeyedService, KeyedService2>(c => new KeyedService2(), "Key2");
+
+            // Act
+            var factory = container.Resolve<Func<string, IKeyedService>>();
+            var instance1 = factory("Key1");
+            var instance2 = factory("Key2");
+
+            // Assert
+            Assert.IsInstanceOf<KeyedService1>(instance1);
+            Assert.IsInstanceOf<KeyedService2>(instance2);
+        }
+
+        [Test]
         public void Resolve_UnregisteredType_ThrowsResolutionException()
         {
             // Act & Assert
