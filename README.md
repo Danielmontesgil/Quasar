@@ -1,6 +1,6 @@
 # Quasar 🌀
 
-![Unity Version](https://img.shields.io/badge/unity-2021.3%2B-blue.svg)
+![Unity Version](https://img.shields.io/badge/unity-6000.3%2B-blue.svg)
 ![License](https://img.shields.io/badge/license-MIT-green.svg)
 
 **Quasar** is a modular framework and toolkit designed for building robust, scalable gameplay systems in Unity and pure C#. It prioritizes decoupled architecture through dependency injection and follows modern software engineering principles.
