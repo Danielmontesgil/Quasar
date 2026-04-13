@@ -13,7 +13,7 @@
         "modular"
     ],
     "dependencies": {
-        "com.quasar.dependencyinjection": "1.0.0"
+        "com.quasar.dependencyinjection": "1.1.0"
     },
     "quasarMeta": {
         "requiresUnityEngine": true
