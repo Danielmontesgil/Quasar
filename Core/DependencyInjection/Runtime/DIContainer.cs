@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
@@ -12,8 +13,9 @@ namespace Quasar.DependencyInjection
     /// </summary>
     public class DIContainer : IDIContainer
     {
-        private readonly Dictionary<Type, RegistrationGroup> registeredTypes = new ();
-        private readonly HashSet<Type> resolutionSet = new ();
+        private readonly ConcurrentDictionary<Type, RegistrationGroup> registeredTypes = new ();
+        private readonly ConcurrentDictionary<Type, List<FieldInfo>> injectedFieldsPerType = new ConcurrentDictionary<Type, List<FieldInfo>>();
+        private readonly ConcurrentDictionary<Type, List<PropertyInfo>> injectedPropertiesPerType = new ConcurrentDictionary<Type, List<PropertyInfo>>();
         
         /// <inheritdoc />
         public void RegisterSingleton<TInterface, TImplementation>(string key = "")
@@ -58,9 +60,73 @@ namespace Quasar.DependencyInjection
         }
 
         /// <inheritdoc />
+        public void Inject(object target)
+        {
+            var targetType = target.GetType();
+            var resolutionSet = new HashSet<Type> { targetType };
+            InjectInternal(target, resolutionSet);
+        }
+
+        private void InjectInternal(object target, HashSet<Type> resolutionSet)
+        {
+            var targetType = target.GetType();
+
+            while (targetType != null && targetType != typeof(object))
+            {
+                if (injectedFieldsPerType.TryGetValue(targetType, out var injectedFieldInfos))
+                {
+                    foreach (var injectedFieldInfo in injectedFieldInfos)
+                    {
+                        injectedFieldInfo.SetValue(target, Resolve(injectedFieldInfo.FieldType, resolutionSet));
+                    }
+                }
+                else
+                {
+                    var fields = targetType
+                        .GetFields(BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.DeclaredOnly);
+
+                    foreach (var fieldInfo in fields)
+                    {
+                        if (!Attribute.IsDefined(fieldInfo, typeof(Inject)))
+                        {
+                            continue;
+                        }
+                        fieldInfo.SetValue(target, Resolve(fieldInfo.FieldType, resolutionSet));
+                        injectedFieldsPerType.GetOrAdd(targetType, _ => new List<FieldInfo>()).Add(fieldInfo);
+                    }
+                }
+
+                if (injectedPropertiesPerType.TryGetValue(targetType, out var injectedPropertyInfos))
+                {
+                    foreach (var injectedPropertyInfo in injectedPropertyInfos)
+                    {
+                        injectedPropertyInfo.SetValue(target, Resolve(injectedPropertyInfo.PropertyType, resolutionSet));
+                    }
+                }
+                else
+                {
+                    var properties = targetType.GetProperties(BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.DeclaredOnly);
+
+                    foreach (var propertyInfo in properties)
+                    {
+                        if (Attribute.IsDefined(propertyInfo, typeof(Inject)))
+                        {
+                            if (propertyInfo.CanWrite)
+                            {
+                                propertyInfo.SetValue(target, Resolve(propertyInfo.PropertyType, resolutionSet));
+                                injectedPropertiesPerType.GetOrAdd(targetType, _ => new List<PropertyInfo>()).Add(propertyInfo);
+                            }
+                        }
+                    }
+                }
+                targetType = targetType.BaseType;
+            }
+        }
+
+        /// <inheritdoc />
         public T Resolve<T>()
         {
-            return (T)Resolve(typeof(T));
+            return (T)Resolve(typeof(T), new HashSet<Type>());
         }
 
         private void RegisterInternal<TInterface, TImplementation>(string key = "", LifeTime lifeTime = LifeTime.Transient)
@@ -128,12 +194,12 @@ namespace Quasar.DependencyInjection
             registeredTypes[typeof(TInterface)] = registrationGroup;
         }
 
-        private object Resolve(Type typeToResolve)
+        private object Resolve(Type typeToResolve, HashSet<Type> resolutionSet)
         {
             if (resolutionSet.Contains(typeToResolve))
             {
                 throw new ResolutionException(
-                    $"Circular dependency detected. {BuildResolutionChain()}");
+                    $"Circular dependency detected. {BuildResolutionChain(resolutionSet)}");
             }
 
             resolutionSet.Add(typeToResolve);
@@ -157,12 +223,12 @@ namespace Quasar.DependencyInjection
                 {
                     if (registrationGroup.Default != null)
                     {
-                        return ConstructInstanceLifeTimeBased(registrationGroup.Default);
+                        return ConstructInstanceLifeTimeBased(registrationGroup.Default, resolutionSet);
                     }
                 }
                 
                 throw new ResolutionException(
-                    $"The type {typeToResolve.Name} couldn't be resolved. It has not been registered. {BuildResolutionChain()}");
+                    $"The type {typeToResolve.Name} couldn't be resolved. It has not been registered. {BuildResolutionChain(resolutionSet)}");
             }
             catch (Exception e) when (e is not ResolutionException) 
             {
@@ -170,10 +236,10 @@ namespace Quasar.DependencyInjection
                 {
                     // Wrap any unexpected exception to provide more context.
                     throw new ResolutionException(
-                        $"An error occurred while resolving type {typeToResolve.Name}. {BuildResolutionChain()}", e);
+                        $"An error occurred while resolving type {typeToResolve.Name}. {BuildResolutionChain(resolutionSet)}", e);
                 }
                 throw new ResolutionException(
-                    $"An error occurred while resolving type {typeToResolve.Name}. {BuildResolutionChain()}", e.InnerException ?? e);
+                    $"An error occurred while resolving type {typeToResolve.Name}. {BuildResolutionChain(resolutionSet)}", e.InnerException ?? e);
             }
             finally
             {
@@ -187,7 +253,7 @@ namespace Quasar.DependencyInjection
             {
                 if (registrationGroup.Keyed.TryGetValue(key, out var registration))
                 {
-                    return ConstructInstanceLifeTimeBased(registration);
+                    return ConstructInstanceLifeTimeBased(registration, new HashSet<Type>());
                 }
             }
             
@@ -200,27 +266,27 @@ namespace Quasar.DependencyInjection
             return type.GetConstructors()[0].GetParameters().Select(parameter => parameter.ParameterType).ToList();
         }
 
-        private object ConstructInstanceLifeTimeBased(Registration registration)
+        private object ConstructInstanceLifeTimeBased(Registration registration, HashSet<Type> resolutionSet)
         {
             if (registration.LifeTime == LifeTime.Transient)
             {
-                return registration.Factory != null ? registration.Factory(this) : ConstructInstance(registration.ImplementationType);
+                return registration.Factory != null ? registration.Factory(this) : ConstructInstance(registration.ImplementationType, resolutionSet);
             }
 
             // Singleton lifetime
-            registration.Instance ??= registration.Factory != null ? registration.Factory(this) : ConstructInstance(registration.ImplementationType);
+            registration.Instance ??= registration.Factory != null ? registration.Factory(this) : ConstructInstance(registration.ImplementationType, resolutionSet);
 
             return registration.Instance;
         }
 
-        private object ConstructInstance(Type typeToConstruct)
+        private object ConstructInstance(Type typeToConstruct, HashSet<Type> resolutionSet)
         {
             var constructorTypes = GetConstructorParamsType(typeToConstruct);
             var instances = new object[constructorTypes.Count];
 
             for (var i = 0; i < instances.Length; i++)
             {
-                instances[i] = Resolve(constructorTypes[i]);
+                instances[i] = Resolve(constructorTypes[i], resolutionSet);
             }
                     
             return Activator.CreateInstance(typeToConstruct, instances);
@@ -231,7 +297,7 @@ namespace Quasar.DependencyInjection
             return key => (T)ResolveKeyed(typeof(T), key);
         }
 
-        private string BuildResolutionChain()
+        private string BuildResolutionChain(HashSet<Type> resolutionSet)
         {
             var stringBuilder = new StringBuilder("Resolution Chain: ");
             var count = 0;
@@ -245,33 +311,6 @@ namespace Quasar.DependencyInjection
             }
 
             return stringBuilder.ToString();
-        }
-        
-        private enum LifeTime
-        {
-            Singleton,
-            Transient
-        }
-
-        private class Registration
-        {
-            public LifeTime LifeTime { get; }
-            public Type ImplementationType { get; }
-            public Func<IDIContainer, object> Factory { get; }
-            public object Instance { get; set; }
-            
-            public Registration(Type implementationType, LifeTime lifeTime = LifeTime.Transient, Func<IDIContainer, object> factory = null)
-            {
-                LifeTime = lifeTime;
-                ImplementationType = implementationType;
-                Factory = factory;
-            }
-        }
-
-        private class RegistrationGroup
-        {
-            public Registration Default { get; set; }
-            public Dictionary<string, Registration> Keyed { get; } = new();
         }
     }
 }

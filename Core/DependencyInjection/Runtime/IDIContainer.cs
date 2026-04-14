@@ -67,6 +67,13 @@ namespace Quasar.DependencyInjection
         void RegisterFactorySingleton<TInterface, TImplementation>(Func<IDIContainer, TImplementation> lambda, string key = "");
 
         /// <summary>
+        /// Injects dependencies into the fields and properties of an existing object.
+        /// The target object's type will be scanned for members decorated with the [Inject] attribute.
+        /// </summary>
+        /// <param name="target">The object instance to perform injection on.</param>
+        void Inject(object target);
+
+        /// <summary>
         /// Resolves a dependency for the specified type, constructing and injecting
         /// any required dependencies according to their registered lifetimes.
         /// </summary>
