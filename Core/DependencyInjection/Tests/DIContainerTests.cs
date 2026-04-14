@@ -41,6 +41,28 @@ namespace Projects.AbilitySystem.Tests
         }
     }
 
+    public class ServiceWithInjectedMembers
+    {
+        [Inject] public IServiceA FieldA;
+        [Inject] private IServiceA _privateFieldA;
+        [Inject] public IServiceA PropertyA { get; set; }
+        public IServiceA PrivateFieldA => _privateFieldA;
+    }
+
+    public class DerivedServiceWithInjectedMembers : ServiceWithInjectedMembers
+    {
+        [Inject] public IServiceB PropertyB { get; set; }
+    }
+
+    public class CircularInjectA
+    {
+        [Inject] public CircularInjectB B;
+    }
+    public class CircularInjectB
+    {
+        public CircularInjectB(CircularInjectA a) { }
+    }
+
     [TestFixture]
     public class DIContainerTests
     {
@@ -50,6 +72,73 @@ namespace Projects.AbilitySystem.Tests
         public void SetUp()
         {
             container = new DIContainer();
+        }
+
+        [Test]
+        public void Inject_FillsFieldsAndProperties()
+        {
+            // Arrange
+            container.RegisterSingleton<IServiceA, ServiceA>();
+            var target = new ServiceWithInjectedMembers();
+
+            // Act
+            container.Inject(target);
+
+            // Assert
+            Assert.IsNotNull(target.FieldA);
+            Assert.IsNotNull(target.PropertyA);
+            Assert.IsNotNull(target.PrivateFieldA);
+            Assert.IsInstanceOf<ServiceA>(target.FieldA);
+        }
+
+        [Test]
+        public void Inject_WorksWithInheritance()
+        {
+            // Arrange
+            container.RegisterSingleton<IServiceA, ServiceA>();
+            container.RegisterSingleton<IServiceB, ServiceB>();
+            var target = new DerivedServiceWithInjectedMembers();
+
+            // Act
+            container.Inject(target);
+
+            // Assert
+            Assert.IsNotNull(target.FieldA);
+            Assert.IsNotNull(target.PropertyB);
+            Assert.IsInstanceOf<ServiceA>(target.FieldA);
+            Assert.IsInstanceOf<ServiceB>(target.PropertyB);
+        }
+
+        [Test]
+        public void Inject_CircularDependency_ThrowsResolutionException()
+        {
+            // Arrange
+            container.RegisterTransient<CircularInjectA, CircularInjectA>();
+            container.RegisterTransient<CircularInjectB, CircularInjectB>();
+            var target = new CircularInjectA();
+
+            // Act & Assert
+            var ex = Assert.Throws<ResolutionException>(() => container.Inject(target));
+            StringAssert.Contains("Circular dependency detected", ex.Message);
+        }
+
+        [Test]
+        public void Resolve_MultipleThreads_WorksCorrectly()
+        {
+            // Arrange
+            container.RegisterSingleton<IServiceA, ServiceA>();
+            container.RegisterTransient<IServiceB, ServiceB>();
+
+            // Act & Assert
+            Assert.DoesNotThrow(() =>
+            {
+                System.Threading.Tasks.Parallel.For(0, 100, i =>
+                {
+                    var instance = container.Resolve<IServiceB>();
+                    Assert.IsNotNull(instance);
+                    Assert.IsNotNull(instance.ServiceA);
+                });
+            });
         }
 
         [Test]
